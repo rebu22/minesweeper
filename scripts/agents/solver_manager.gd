@@ -56,5 +56,7 @@ func _priority(id: String) -> int:
 			return 1
 		"csp_utility_agent":
 			return 2
+		"optimized_csp_utility_agent":
+			return 3
 		_:
 			return 10
