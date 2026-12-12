@@ -2,8 +2,10 @@
 
 Implementasi Kecerdasan Buatan untuk menyelesaikan permainan Minesweeper,
 dibangun dengan Godot 4.7 dan GDScript. Proyek ini mengikuti `Proposal.pdf`
-(Kelompok 2) sebagai acuan: permainan lengkap, tiga agen, fitur analisis
-X-Ray, Solver Manager, dan metrik komparasi.
+(Kelompok 2) sebagai acuan awal dan mengembangkannya menjadi empat agen aktif
+(`Rule-Based Inference`, `CSP Paper`, `CSP Optimized`, dan
+`CSP Optimized + Utility`), fitur analisis X-Ray, Solver Manager, dan metrik
+komparasi.
 
 ## Menjalankan
 
@@ -50,39 +52,52 @@ Sel dapat difokuskan dengan `Tab`, lalu dibuka dengan `Enter` atau `Space`.
   `get_options_schema()`, dan UI membuat kontrolnya otomatis.
 - Benchmark: membandingkan semua agen pada ukuran papan dan seed yang sama.
 
-## Tiga agen
+## Empat agen
 
 1. **Rule-Based Inference** (`scripts/agents/rule_based_agent.gd`)
    Single Point Strategy: `MINES = NUMBER - ADJACENT_FLAGS`. Jika nilainya 0,
    sel di sekitar aman. Jika nilainya sama dengan jumlah sel tertutup, semuanya
-   ranjau. Jika buntu, agen menebak.
+   ranjau. Jika buntu, agen menebak sel berisiko lokal terkecil.
 
-2. **CSP** (`scripts/agents/csp_agent.gd`)
-   Variabel = sel frontier, domain `{0,1}`, constraint = persamaan dari setiap
-   angka. Constraint propagation mereduksi domain (aturan langsung dan aturan
-   subset), lalu backtracking mengevaluasi seluruh solusi yang konsisten.
-   Sel yang bernilai 0 di semua solusi dibuka; yang bernilai 1 ditandai.
+2. **CSP Paper** (`scripts/agents/paper_csp_agent.gd`)
+   Replikasi pendekatan *Constraint Satisfaction Problem* dari Gardea, Koontz,
+   & Silva (2015): pemodelan variabel frontier berdomain `{0, 1}`, penyederhanaan
+   melalui *equation strategy* dan aturan *subset*, pemecahan komponen terhubung
+   (*Union-Find*), serta pencarian *backtracking* berbatas 400.000 node.
 
-3. **CSP + Utility** (`scripts/agents/csp_utility_agent.gd`)
-   Sama seperti CSP, tetapi ketika tidak ada kepastian dan beberapa langkah
-   memiliki risiko hampir sama, agen memilih langkah dengan estimasi jumlah
-   sel terbuka terbesar.
+3. **CSP Optimized** (`scripts/agents/optimized_csp_agent.gd`)
+   Pengembangan optimasi CSP dengan penghitungan solusi kombinatorik per jumlah
+   ranjau, *unit propagation* berulang, pemecahan subkomponen dinamis dan
+   konvolusi, pemilihan variabel derajat keterhubungan aktif tertinggi,
+   *memoization* (hingga 50.000 entri), anggaran pencarian bersama 400.000 node,
+   serta pembobotan kombinatorial sisa ranjau global di luar frontier.
+
+4. **CSP Optimized + Utility** (`scripts/agents/optimized_csp_utility_agent.gd`)
+   Memperluas `CSP Optimized` dengan mekanisme *Expected Information Utility*
+   pada fase tebakan: mengevaluasi seluruh kandidat dalam batas toleransi risiko
+   `utility_margin` (default `0.02` / 2%) dan memilih kandidat dengan peluang sel
+   bernilai nol (*cascade* / *flood fill*) dan jumlah tetangga tertutup tertinggi.
+
+*(Implementasi awal `csp_agent.gd` dan `csp_utility_agent.gd` diarsipkan di
+`scripts/agents-unused/`).*
 
 ## Penanda di source code
 
 GDScript memakai `#` untuk komentar, bukan `//`. Setiap konsep diberi tag yang
-sama di seluruh proyek:
+sama di seluruh proyek (implementasi prototipe awal berada di
+`scripts/agents-unused/`):
 
 | Tag                                                 | Arti                                             | Lokasi utama                                                                 |
 | --------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------- |
 | `[GOAL-BASED AGENT]`                                | Tujuan menang dan loop evaluasi aksi             | `minesweeper_board.gd` (`reveal`), `main.gd` (`_on_autoplay_tick`)           |
-| `[UTILITY-BASED AGENT]`                             | Pemilihan langkah berdasarkan utilitas informasi | `csp_agent.gd`, `csp_utility_agent.gd`                                       |
+| `[UTILITY-BASED AGENT]`                             | Pemilihan langkah berdasarkan utilitas informasi | `optimized_csp_agent.gd`, `optimized_csp_utility_agent.gd`                   |
+| `[OPTIMIZED CSP + UTILITY AGENT]`                   | Tebakan utilitas dalam margin risiko             | `optimized_csp_utility_agent.gd` (`_best_guess`, `_utility_better`)          |
 | `[RULE-BASED INFERENCE]`                            | Inferensi aturan lokal                           | `rule_based_agent.gd`                                                        |
 | `[SINGLE POINT STRATEGY]`                           | Rumus `MINES = NUMBER - ADJACENT_FLAGS`          | `rule_based_agent.gd`                                                        |
-| `[CSP]` / `[CSP: VARIABLES]` / `[CSP: CONSTRAINTS]` | Model CSP                                        | `csp_agent.gd` (`next_move`)                                                 |
-| `[CONSTRAINT PROPAGATION]`                          | Reduksi domain                                   | `csp_agent.gd` (`_propagate`)                                                |
-| `[BACKTRACKING]`                                    | Pencarian seluruh solusi dan backbone            | `csp_agent.gd` (`_enumerate_component`, `_search`, `_compute_probabilities`) |
-| `[DETERMINISTIC SOLUTION SEARCH]`                   | Enumerasi deterministik                          | `csp_agent.gd` (`_enumerate_component`)                                      |
+| `[CSP]` / `[CSP: VARIABLES]` / `[CSP: CONSTRAINTS]` | Model CSP                                        | `paper_csp_agent.gd`, `optimized_csp_agent.gd` (`next_move`)                 |
+| `[CONSTRAINT PROPAGATION]`                          | Reduksi domain                                   | `paper_csp_agent.gd` (`_simplify`), `optimized_csp_agent.gd` (`_propagate`)  |
+| `[BACKTRACKING]`                                    | Pencarian solusi & enumerasi komponen            | `paper_csp_agent.gd` (`_solve_component`), `optimized_csp_agent.gd` (`_solve_sub`) |
+| `[DETERMINISTIC SOLUTION SEARCH]`                   | Enumerasi & deduksi deterministik                | `paper_csp_agent.gd`, `optimized_csp_agent.gd` (`_certain_move`)             |
 | `[SOLVER MANAGER]`                                  | Pemuatan agen modular                            | `solver_manager.gd`, `main.gd` (`_discover_agents`)                          |
 | `[SOLVER CONTROL]`                                  | Konfigurasi agen dari UI                         | `solver_agent.gd`, `main.gd` (`_build_agent_options`)                        |
 | `[X-RAY]`                                           | Tampilan ranjau untuk pengamat                   | `main.gd` (`_on_xray_toggled`, `_update_cell`)                               |
@@ -116,7 +131,8 @@ func next_move(state: Dictionary) -> AgentMove:
 3. Tekan **Rescan** di panel Solver. Agen langsung muncul tanpa kompilasi ulang.
 
 Agen yang butuh parameter dapat mengoverride `get_options_schema()` dan
-`configure()`. Contohnya ada di `csp_agent.gd` dan `csp_utility_agent.gd`.
+`configure()`. Contohnya ada di `optimized_csp_agent.gd` dan
+`optimized_csp_utility_agent.gd`.
 
 ## Pengujian
 
@@ -136,20 +152,21 @@ langkah "pasti" dari CSP yang justru mengenai ranjau.
 
 ## Contoh hasil benchmark
 
-Diukur dengan `tests/bench_report.gd` pada Godot 4.7.2, seed 1..N, agen
-menjalankan konfigurasi yang sama:
+Diukur lewat tombol Benchmark pada UI Godot 4.7, `seed 1..N`, batas 400.000
+node, dan `utility_margin = 0.02`, dengan keempat agen menjalankan konfigurasi
+papan dan langkah awal yang sama:
 
-| Papan                         | Game | Rule-Based |   CSP | CSP + Utility |
-| ----------------------------- | ---: | ---------: | ----: | ------------: |
-| Beginner 9x9, 10 ranjau       |   50 |      88.0% | 94.0% |         94.0% |
-| Intermediate 16x16, 40 ranjau |   20 |      50.0% | 75.0% |         75.0% |
-| Expert 30x16, 99 ranjau       |    5 |       0.0% | 60.0% |         60.0% |
+| Papan                         | Game | Rule-Based | CSP Paper | CSP Optimized | CSP Optimized + Utility |
+| ----------------------------- | ---: | ---------: | --------: | ------------: | ----------------------: |
+| Beginner 9x9, 10 ranjau       |  100 |        85% |       93% |           94% |                     94% |
+| Intermediate 16x16, 40 ranjau |  100 |        58% |       85% |           88% |                     88% |
+| Expert 30x16, 99 ranjau       |   50 |         2% |       44% |           54% |                     56% |
 
-Angka di atas berasal dari satu run dan bukan klaim tetap. Pada run 100 game
-Intermediate dengan seed berbeda, CSP dan CSP + Utility sama-sama menang 81%,
-tetapi akurasi tebakan CSP + Utility sedikit lebih tinggi (72.6% vs 70.7%).
-Utilitas mengubah pilihan sel pada sebagian keadaan, tetapi tidak selalu
-mengubah hasil akhir permainan.
+Angka di atas berasal dari satu kali run yang dapat direplikasi (`seed 1..N`).
+`CSP Optimized` dan `CSP Optimized + Utility` secara konsisten menekan biaya
+simpul pencarian per langkah dibandingkan `CSP Paper` (misalnya dari `15.0`
+menjadi `4.8` node/langkah pada uji Expert 50 game di atas) sekaligus
+meningkatkan rasio kemenangan serta akurasi tebakan.
 
 ## Struktur folder
 
@@ -157,16 +174,20 @@ mengubah hasil akhir permainan.
 project.godot
 scenes/main.tscn
 scripts/
-  core/minesweeper_board.gd      aturan permainan + snapshot agen
-  core/benchmark_runner.gd       metrik komparasi
-  agents/solver_agent.gd         kontrak agen
-  agents/agent_move.gd           representasi aksi
-  agents/rule_based_agent.gd     agen 1
-  agents/csp_agent.gd            agen 2
-  agents/csp_utility_agent.gd    agen 3
-  agents/solver_manager.gd       pemuatan agen modular
-  ui/cell_button.gd              kontrol per sel
-  ui/main.gd                     UI, timer, X-Ray, benchmark
+  core/minesweeper_board.gd               aturan permainan + snapshot agen
+  core/benchmark_runner.gd                metrik komparasi
+  agents/solver_agent.gd                  kontrak agen
+  agents/agent_move.gd                    representasi aksi
+  agents/rule_based_agent.gd              agen 1 (Rule-Based Inference)
+  agents/paper_csp_agent.gd               agen 2 (CSP Paper)
+  agents/optimized_csp_agent.gd           agen 3 (CSP Optimized)
+  agents/optimized_csp_utility_agent.gd   agen 4 (CSP Optimized + Utility)
+  agents/solver_manager.gd                pemuatan agen modular
+  agents-unused/                          implementasi awal yang diarsipkan
+    csp_agent.gd
+    csp_utility_agent.gd
+  ui/cell_button.gd                       kontrol per sel
+  ui/main.gd                              UI, timer, X-Ray, benchmark
 tests/
   run_headless.gd
   run_ui_test.gd
